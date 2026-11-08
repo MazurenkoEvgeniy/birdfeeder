@@ -1,0 +1,5 @@
+# Worker runs INSIDE the existing Home Assistant container.
+# First check installed versions; do not blindly downgrade HA-managed packages.
+astral>=3.2,<4
+paho-mqtt>=2,<3
+python-telegram-bot[socks]>=22,<23
