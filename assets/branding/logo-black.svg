@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="logo-title">
+<title id="logo-title">Жизнь у кормушки — милая птица на жердочке</title>
+<path fill="#000000" fill-rule="evenodd" transform="translate(12 0)" d="M32 65 20 59Q15 56 18 62L25 72Q28 77 37 75C43 82 56 85 68 80C82 74 89 61 87 48L95 44 86 40C87 29 78 23 69 25C60 26 55 34 57 44C45 43 34 51 32 65Z M79.5 36a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0Z"/>
+<path d="M62 80v7m12-11v11M29 86v7h77v-7" fill="none" stroke="#000000" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
