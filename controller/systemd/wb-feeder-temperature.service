@@ -1,0 +1,12 @@
+[Unit]
+Description=Birdfeeder fresh 1-wire temperature sample
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /mnt/data/.HA/scripts/feeder_temperature.py --db /mnt/data/.HA/.storage/birdfeeder.sqlite3
+TimeoutStartSec=35
+Nice=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/mnt/data/.HA/.storage

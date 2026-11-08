@@ -1,0 +1,9 @@
+[Unit]
+Description=Sample feeder temperature every five minutes
+[Timer]
+OnBootSec=40
+OnUnitActiveSec=300
+AccuracySec=5
+Unit=wb-feeder-temperature.service
+[Install]
+WantedBy=timers.target
