@@ -1,0 +1,10 @@
+[Unit]
+Description=Replicate feeder statistics to public website
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec homeassistant python3 /config/scripts/birdfeeder_site_sync.py
+TimeoutStartSec=110
+Nice=15

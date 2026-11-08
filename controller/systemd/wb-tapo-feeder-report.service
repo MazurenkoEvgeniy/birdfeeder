@@ -1,0 +1,7 @@
+[Unit]
+Description=Tapo feeder report
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec homeassistant python3 /config/scripts/tapo_feeder_stats.py 
+TimeoutStartSec=180
