@@ -1,0 +1,18 @@
+- id: wb_tapo_feeder_motion_telegram
+  alias: 'Tapo C310 — движение: видео в Фотокормушку'
+  description: Штатное движение ONVIF. Видео 10–60 секунд, остановка через 5 секунд
+    тишины. Отдельный бот, общий Telegram-прокси.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.tapo_c310_cell_motion_detection
+  conditions: []
+  actions:
+  - action: mqtt.publish
+    data:
+      topic: tapo_feeder/motion
+      payload: '{{ trigger.to_state.state }}'
+      qos: 1
+      retain: false
+  mode: queued
+  max: 20
+
