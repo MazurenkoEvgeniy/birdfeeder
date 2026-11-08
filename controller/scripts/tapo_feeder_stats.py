@@ -83,6 +83,10 @@ def report(test=False):
   peak,count=max(hours.items(),key=lambda x:x[1]);total=round(sum(r[0] for r in clips));longest=round(max((r[0] for r in clips),default=0));clock=lambda t:dt.datetime.fromtimestamp(t,TZ).strftime('%H:%M')
   text+=f'\n\nВизитов к кормушке: {len(vis)}\nВидеороликов: {sum(r[1] for r in clips)}\nОбщая длительность записей: {total//60} мин {total%60:02d} сек\n\n🌅 Первый визит: {clock(vis[0])}\n🌇 Последний визит: {clock(vis[-1])}\n📈 Самый оживлённый час: {peak:%H:%M}–{peak+dt.timedelta(hours=1):%H:%M} — {count} визитов\n🎬 Самый длинный визит на видео: {longest} секунд'
  text+=extra_metrics(vis,start,end,since,now)
+ from feeder_temperature import report_line
+ with db() as c:text+=report_line(c,start.timestamp(),stop.timestamp())
+ from feeder_bioclip import report_line as species_report_line
+ with db() as c:text+=species_report_line(c,start.timestamp(),stop.timestamp())
  if since>start.timestamp():text+='\n\nСтатистика собирается с '+dt.datetime.fromtimestamp(since,TZ).strftime('%d.%m, %H:%M')+'.'
  if test and now<end:text+='\nСветовой день ещё не завершён; данные на '+now.strftime('%H:%M')+'.'
  if SETTINGS['site_url']:text+=f"\n\n📊 Статистика и визиты за день:\n{SETTINGS['site_url'].rstrip('/')}/#/day/{end.date().isoformat()}"

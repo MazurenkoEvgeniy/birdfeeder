@@ -7,8 +7,9 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 TABLES={
+ 'temperature_measurements':'id sensor_id observed_at temperature_c status',
  'cameras':'id name timezone',
- 'visits':'id camera_id started_at ended_at source end_reason bird_detected bird_count ai_status legacy',
+ 'visits':'id camera_id started_at ended_at source end_reason bird_detected bird_count ai_status legacy temperature_measurement_id latest_ai_analysis_id',
  'clips':'id camera_id started_at ended_at duration_seconds status deleted_at legacy sent',
  'visit_clips':'id visit_id clip_id',
  'telegram_messages':'id clip_id chat_id message_id published_at status',
