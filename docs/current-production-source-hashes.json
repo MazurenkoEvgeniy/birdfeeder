@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-08",
+  "note": "Hashes of running files before the portable settings adaptation; no secrets or data.",
+  "wb": {
+    "controller/scripts/tapo_feeder.py": "e4c41cc6d0ea3012cdf34ca5c52fc8477ce41860bdf1f22d00cd7cc36e1bc616",
+    "controller/scripts/tapo_feeder_stats.py": "19fe4ea51a15a6e42870b95f20fed2f15f8582daeb5037a74c9a9fc78c67100f",
+    "controller/scripts/feeder_db.py": "a2994c1fb28393724b0c11350c2b823d8c4151f3780117ed99a8ecebb2ff0a17",
+    "controller/scripts/motion_clip_common.py": "cd9788247e9b7a81c89cd94d7d61d1e7117e233b67408403e777f93f30d38751",
+    "controller/scripts/birdfeeder_site_sync.py": "959a6f491122d08aabcae8e901c54cdafc0ff1f78f0197a66ef25fb683dd9997",
+    "controller/scripts/feeder_temperature.py": "3df591c0ee1171ccf244d301cabea5cf4260f4c5a6e78170faf89fb4e6dbdce4",
+    "controller/scripts/feeder_bioclip.py": "278ebcbce293e8df7f242b432b2d1e8a6703f0e1107da0e1aa1bb7696c85a2f6",
+    "controller/systemd/wb-tapo-feeder-report.timer": "d3c9bb751f7dc7a7141898eaefb80fc43407f6c883173550b33f637bd9da5c38",
+    "controller/systemd/wb-tapo-feeder-cleanup.timer": "33c230d327c333bc03272e9b5fb7311093329cb58d148b66a65d29849675a53b",
+    "controller/systemd/wb-tapo-feeder-cleanup.service": "108fc5c5c57cbf014d5725e2a81867d244212893286816e2fa7f63caf1484977",
+    "controller/systemd/wb-tapo-feeder.service": "6221c26d9bbd7099360a709d2744582e1611a3b923d663fd2ef4e46b70c8544a",
+    "controller/systemd/wb-tapo-feeder-report.service": "1bfef6b54ce9bd52ab77fd0c028aba9307435cd31e7e8845386bdbf4a4cc3ce6",
+    "controller/systemd/wb-feeder-site-sync.timer": "7f59a6ff471d57ac3d576bd28616663a73a0e8294063f798190786c9bedf537e",
+    "controller/systemd/wb-feeder-site-sync.service": "93fa7a2dcc64146842898c364057eb6e8cac442df8ff59b7de31aea736e8ccac",
+    "controller/systemd/wb-feeder-temperature.service": "048030975f314c5507c69f4c9b0afc2d5614e53687562a6531cf443c9ddab76c",
+    "controller/systemd/wb-feeder-temperature.timer": "31846d05eb84dddfb4b7fd88f300a9dc7e33cb7b865dee8c1dfa50588926bce0",
+    "controller/systemd/wb-feeder-bioclip.service": "64c168811fcbdc236830dc453998d6c1854ebb2b13df90962640866874e7c18d",
+    "controller/systemd/wb-feeder-bioclip.timer": "c0a767fa94b50940c1f3c2a92a2d18987a7e65058a8b24017333c911dcec760f",
+    "homeassistant/automation.yaml": "437d993d3f50e7a5d2a99eb88145fd8b2fbfa86595f25309dde192c2694ea27c",
+    "database/schema.sql": "5c40c9e5f4dcfbbc83e02663b998cbbff23bf5790cef24e7a58f6c45173e6f05"
+  },
+  "vps": {
+    "web/server.py": "238047e8d4a22dceb0847fe46726edba47f2b64ca92050c9e79bfd7aa072e3c3",
+    "web/ai_store.py": "ae3194ed3dfcd7f7f1b0b8064d7f3ae49f1866b129d333b2243062325df5ecd0",
+    "web/static/index.html": "b9cad8eefb7a19b0fd681e6750193ad28561b7771fb0d2f5d7b3ee09ba152ca9",
+    "web/static/app.js": "87a8cfbe74e94318c630f38dc35a2cea69d210e24669143db89a08e83219e836",
+    "web/static/style.css": "87d989e51bfaa9d615fb777dc92ddf12b1ee2f42a9547b3684ac5779ebe38756",
+    "web/static/activity.js": "66f65e183e49c7d66ecb8873c2b13f03d80f0ef7b083cdd568eaf9b439a33f22",
+    "web/static/trends.js": "0ed53e97bdc1b9bc54433fb9340714742eb1db7935436cc6ee8560e1ae3684dd",
+    "web/static/favicon.svg": "10dd3fc60885e9ca2acc4920fcf61c7839181f58456bc19521d45d706a71687e",
+    "web/bioclip/worker.py": "a8795ad8c9d2f8d2e620c33b25e7e0ac48fbb92f7dd24ee84409f29cad5234e5",
+    "web/bioclip/decisions.py": "1bfcb37eb0dc3145f965bab5d7ef98cf06998cd90f437959c5f6983880fd3664",
+    "web/bioclip/species.json": "e20e1f7f10dce377d79c5d3a2d1bdf28cdeaf04f69871cd10809fcc603324daf",
+    "web/bioclip/requirements.txt": "872af09ae158ad46ba7bf9582769ef3e57fd22fc478ecc90c8e9ad7f5b7fcfae",
+    "deploy/vps/birdfeeder.service": "afaaca16b0d2addfa2388862ea892fb56f9ff1acc427367a7cc35da8b7830fe5",
+    "deploy/vps/birdfeeder-biocl.service": "726a1e570fbb66e0eca5aad32390ed1a7bbe0c72bc2b25c3d573a1069ad2ccc2",
+    "deploy/vps/birdfeeder-biocl.timer": "84364fd5d7814b588ab04c7f70820c89c1a6d1c2a78193a6f93a342c0c68f88c"
+  }
+}

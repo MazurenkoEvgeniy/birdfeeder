@@ -12,16 +12,20 @@
 | WB: отчёт | `wb-tapo-feeder-report.timer` и `.service` |
 | WB: очистка | `wb-tapo-feeder-cleanup.timer` и `.service` |
 | WB: сайт | `wb-feeder-site-sync.timer` и `.service` |
+| WB: температура | `wb-feeder-temperature.timer` и `.service` |
+| WB: кадры BioCLIP | `wb-feeder-bioclip.timer` и `.service` |
 | VPS: код | `/opt/birdfeeder/` |
 | VPS: копия БД | `/var/lib/birdfeeder/site.sqlite3` |
 | VPS: приёмный ключ | `/etc/birdfeeder/site.env` |
+| VPS: AI-очередь и кеш | `/var/lib/birdfeeder/ai/` |
+| VPS: BioCLIP | `birdfeeder-biocl.timer` и `.service` |
 | VPS: приложение | `birdfeeder.service` |
 
 `status.json`, `motion-live.json`, locks и журналы — рабочие файлы, а не исходники. Не переносите их в Git.
 
 ## Ежедневная проверка
 
-На WB проверьте `systemctl is-active` четырёх служб/таймеров из инструкции установки и журналы двух последних запусков. Нормальная синхронизация пишет `SYNC_OK ... pending=0`. Положительное pending означает, что очередь ещё догоняется. Отсутствие новых визитов ночью само по себе не является неисправностью.
+На WB проверьте `systemctl is-active` основных служб/таймеров из инструкции установки, а также температуры и BioCLIP и журналы двух последних запусков. Нормальная синхронизация пишет `SYNC_OK ... pending=0`. Положительное pending означает, что очередь ещё догоняется. Отсутствие новых визитов ночью само по себе не является неисправностью.
 
 На VPS проверьте `systemctl is-active birdfeeder nginx certbot.timer`, `/health` и `/api/meta`. На сайте отображается время последнего успешного обновления. Проверяйте свободное место как на WB, так и на VPS.
 
@@ -36,6 +40,8 @@ python3 scripts/backup_db.py \
 ```
 
 Скрипт не перезаписывает существующий backup. Отдельно сохраните приватные JSON, связанные unit-файлы и автоматизацию HA в защищённом хранилище. В копии `.storage/core.config_entries` содержатся пароли и токены всей установки; не публикуйте её и не отправляйте в issue.
+
+Для очереди AI дополнительно сохраните `/var/lib/birdfeeder/ai/queue.sqlite3` через online backup. Кеш весов можно загрузить заново; потерю незавершённой очереди восстанавливают вручную по [bioclip.md](bioclip.md).
 
 Для VPS аналогично сохраните `/var/lib/birdfeeder/site.sqlite3`, `/etc/birdfeeder/site.env`, virtual hosts nginx и настройки сертификата. Копия БД на том же диске не заменяет внешний backup. В текущей первой версии автоматическая внешняя ротация резервных копий не настроена.
 

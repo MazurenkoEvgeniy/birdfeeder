@@ -26,7 +26,8 @@ id birdfeeder || useradd --system --home-dir /var/lib/birdfeeder --shell /usr/sb
 install -d /opt/birdfeeder/static
 install -d -m 700 -o birdfeeder -g birdfeeder /var/lib/birdfeeder
 install -d -m 700 /etc/birdfeeder
-install -m 644 web/server.py /opt/birdfeeder/server.py
+install -m 644 web/server.py web/ai_store.py /opt/birdfeeder/
+install -d -m 700 -o birdfeeder -g birdfeeder /var/lib/birdfeeder/ai
 install -m 644 web/static/* /opt/birdfeeder/static/
 ```
 
@@ -76,12 +77,16 @@ HTTPS-адрес с портом: `https://feeder.example.com:8443/`. Именн
 ## 4. Данные и доступ
 
 - Публичный интерфейс и `/api/*` работают без входа.
-- `/sync` и `/sync/status` требуют Bearer-ключ, который никогда не отправляется в браузер посетителя.
+- `/sync`, `/sync/status`, `/ai/jobs`, `/ai/results` и `/ai/ack` требуют Bearer-ключ, который никогда не отправляется в браузер посетителя.
 - Python слушает только loopback 8099; наружу его не открывать.
 - nginx принимает пакет не более 16 MB. Превышение лимита при большой начальной истории требует согласованной настройки сервера и проверки объёма данных.
 - Сайт выводит явное предупреждение, если WB не присылал данные более трёх минут.
 
-После включения таймера WB проверьте `/api/meta`: `synced_at` должен обновляться. Основной БД, токенов Telegram и паролей камеры на VPS нет. Изображение — один последний JPEG, а не трансляция.
+После включения таймера WB проверьте `/api/meta`: `synced_at` должен обновляться. Основной БД, токенов Telegram и паролей камеры на VPS нет. Публичное изображение — один последний JPEG, а не трансляция. Приватные JPEG для BioCLIP временно хранятся отдельно, не имеют публичного маршрута и удаляются после обработки либо по сроку 24 часа. Установка CPU-обработчика и ограничений ресурсов — в [bioclip.md](bioclip.md).
+
+## BioCLIP
+
+Сам сервер сайта использует только stdlib и `ai_store.py`. Модели, зависимости, service/timer и кеш устанавливаются отдельно по [bioclip.md](bioclip.md). Без запущенного AI-обработчика сайт работает, но поступившие задания не распознаются. Не включайте передачу кадров с WB до настройки обработчика.
 
 ## Обновление сайта
 

@@ -65,7 +65,9 @@ python3 scripts/init_db.py \
   --location /mnt/data/.HA/.storage/tapo-feeder-location.json
 ```
 
-Скрипт откажется перезаписывать существующий файл, создаст схему v2, камеру и момент начала наблюдений. Старая БД `statistics.sqlite3` не мигрируется автоматически этим скриптом. На действующей системе с уже перенесёнными данными используется `birdfeeder.sqlite3`.
+Скрипт откажется перезаписывать существующий файл, создаст схему v3, камеру и момент начала наблюдений. Старая БД `statistics.sqlite3` не мигрируется автоматически этим скриптом. На действующей системе с уже перенесёнными данными используется `birdfeeder.sqlite3`.
+
+Для существующей схемы v2 используйте `scripts/migrate_temperature.py` с отдельным путём backup, как описано в [temperature.md](temperature.md).
 
 ## 5. Службы WB
 
@@ -84,6 +86,8 @@ systemctl enable --now wb-tapo-feeder-report.timer wb-tapo-feeder-cleanup.timer
 systemctl start wb-feeder-site-sync.service
 systemctl enable --now wb-feeder-site-sync.timer
 ```
+
+Для датчика 1-wire установите [сбор температуры](temperature.md) и включите `wb-feeder-temperature.timer`. После подготовки VPS с BioCLIP включите [обработчик кадров](bioclip.md) — `wb-feeder-bioclip.timer`. Они не требуют новых пакетов в контейнере HA.
 
 `wb-tapo-feeder-report.timer` проверяет условия каждую минуту, а не отправляет отчёт каждую минуту. Время отчёта зависит от сумерек. Полная перезагрузка WB или HA для установки не нужна.
 
