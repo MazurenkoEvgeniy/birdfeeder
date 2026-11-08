@@ -1,0 +1,12 @@
+{
+  "camera_host": "192.168.42.64",
+  "camera_id": "tapo-c310-c03a55c9ae97",
+  "mqtt_host": "127.0.0.1",
+  "mqtt_port": 1883,
+  "mqtt_topic": "tapo_feeder/motion",
+  "timezone": "Europe/Moscow",
+  "rtsp_path": "/stream1",
+  "source_id": "my-feeder-v2",
+  "site_url": "https://feeder.example.com:8443",
+  "error_chat_id": "REPLACE_WITH_MAIN_PRIVATE_CHAT_ID"
+}
