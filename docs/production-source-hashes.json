@@ -1,0 +1,16 @@
+{
+  "controller/scripts/tapo_feeder.py": "e4c41cc6d0ea3012cdf34ca5c52fc8477ce41860bdf1f22d00cd7cc36e1bc616",
+  "controller/scripts/tapo_feeder_stats.py": "3146ec5e2c2ca2a978147a33fc38249d40cfb9a74996cc96d41f27d97451b2e8",
+  "controller/scripts/feeder_db.py": "a2994c1fb28393724b0c11350c2b823d8c4151f3780117ed99a8ecebb2ff0a17",
+  "controller/scripts/motion_clip_common.py": "cd9788247e9b7a81c89cd94d7d61d1e7117e233b67408403e777f93f30d38751",
+  "controller/scripts/birdfeeder_site_sync.py": "9037668d3c8aa90b730cc03edf3ed92eb0ccda8cda0d873906e7306f4751ff6d",
+  "controller/systemd/wb-tapo-feeder-report.timer": "d3c9bb751f7dc7a7141898eaefb80fc43407f6c883173550b33f637bd9da5c38",
+  "controller/systemd/wb-tapo-feeder-cleanup.timer": "33c230d327c333bc03272e9b5fb7311093329cb58d148b66a65d29849675a53b",
+  "controller/systemd/wb-tapo-feeder-cleanup.service": "108fc5c5c57cbf014d5725e2a81867d244212893286816e2fa7f63caf1484977",
+  "controller/systemd/wb-tapo-feeder.service": "6221c26d9bbd7099360a709d2744582e1611a3b923d663fd2ef4e46b70c8544a",
+  "controller/systemd/wb-tapo-feeder-report.service": "1bfef6b54ce9bd52ab77fd0c028aba9307435cd31e7e8845386bdbf4a4cc3ce6",
+  "controller/systemd/wb-feeder-site-sync.timer": "7f59a6ff471d57ac3d576bd28616663a73a0e8294063f798190786c9bedf537e",
+  "controller/systemd/wb-feeder-site-sync.service": "93fa7a2dcc64146842898c364057eb6e8cac442df8ff59b7de31aea736e8ccac",
+  "homeassistant/automation.yaml": "437d993d3f50e7a5d2a99eb88145fd8b2fbfa86595f25309dde192c2694ea27c",
+  "database/schema.sql": "e7804f18f3cf63fc920a563ec232f447a5677b08c09e6338368f71905dafdcb4"
+}
