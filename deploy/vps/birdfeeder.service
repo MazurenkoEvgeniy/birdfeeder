@@ -1,0 +1,22 @@
+[Unit]
+Description=Birdfeeder public statistics site
+After=network.target
+
+[Service]
+User=birdfeeder
+Group=birdfeeder
+WorkingDirectory=/opt/birdfeeder
+EnvironmentFile=/etc/birdfeeder/site.env
+ExecStart=/usr/bin/python3 /opt/birdfeeder/server.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/birdfeeder
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
