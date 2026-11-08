@@ -1,0 +1,8 @@
+[Unit]
+Description=Check BioCLIP job queue
+[Timer]
+OnBootSec=45
+OnUnitInactiveSec=30
+AccuracySec=5
+[Install]
+WantedBy=timers.target

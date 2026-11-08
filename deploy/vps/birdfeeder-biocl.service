@@ -1,0 +1,29 @@
+[Unit]
+Description=Birdfeeder BioCLIP CPU inference queue
+After=network-online.target
+[Service]
+Type=oneshot
+User=birdfeeder
+Group=birdfeeder
+WorkingDirectory=/opt/birdfeeder
+Environment=HOME=/var/lib/birdfeeder/ai
+Environment=HF_HOME=/var/lib/birdfeeder/ai/cache/huggingface
+Environment=TORCH_HOME=/var/lib/birdfeeder/ai/cache/torch
+Environment=TORCH_FORCE_WEIGHTS_ONLY_LOAD=1
+Environment=HF_HUB_DISABLE_XET=1
+Environment=OMP_NUM_THREADS=1
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/birdfeeder/bioclip-venv/bin/python /opt/birdfeeder/bioclip/worker.py
+CPUQuota=40%
+MemoryHigh=1150M
+MemoryMax=1450M
+MemorySwapMax=256M
+Nice=15
+OOMScoreAdjust=500
+TimeoutStartSec=240
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/birdfeeder/ai
