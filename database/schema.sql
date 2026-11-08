@@ -20,15 +20,19 @@ CREATE TABLE sync_outbox(sequence INTEGER PRIMARY KEY AUTOINCREMENT,entity_type 
 
 CREATE TABLE telegram_messages(id TEXT PRIMARY KEY,clip_id TEXT NOT NULL REFERENCES clips(id),chat_id TEXT NOT NULL,message_id INTEGER,published_at REAL,status TEXT NOT NULL,last_error TEXT,created_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)),updated_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)),UNIQUE(chat_id,message_id));
 
+CREATE TABLE temperature_measurements(id TEXT PRIMARY KEY,sensor_id TEXT NOT NULL,observed_at REAL NOT NULL,temperature_c REAL,status TEXT NOT NULL CHECK(status IN ('valid','read_error')),CHECK((status='valid' AND temperature_c BETWEEN -55 AND 125) OR (status='read_error' AND temperature_c IS NULL)));
+
 CREATE TABLE visit_clips(id TEXT PRIMARY KEY,visit_id TEXT NOT NULL REFERENCES visits(id),clip_id TEXT NOT NULL REFERENCES clips(id),created_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)),updated_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)));
 
-CREATE TABLE visits(id TEXT PRIMARY KEY,camera_id TEXT NOT NULL REFERENCES cameras(id),started_at REAL NOT NULL,ended_at REAL,source TEXT NOT NULL,end_reason TEXT,bird_detected INTEGER CHECK(bird_detected IN (0,1) OR bird_detected IS NULL),bird_count INTEGER CHECK(bird_count>=0 OR bird_count IS NULL),ai_status TEXT NOT NULL DEFAULT 'pending',latest_ai_analysis_id TEXT REFERENCES ai_analyses(id),legacy INTEGER NOT NULL DEFAULT 0,ts REAL GENERATED ALWAYS AS (started_at) VIRTUAL,created_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)),updated_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)),CHECK(ended_at IS NULL OR ended_at>=started_at));
+CREATE TABLE visits(id TEXT PRIMARY KEY,camera_id TEXT NOT NULL REFERENCES cameras(id),started_at REAL NOT NULL,ended_at REAL,source TEXT NOT NULL,end_reason TEXT,bird_detected INTEGER CHECK(bird_detected IN (0,1) OR bird_detected IS NULL),bird_count INTEGER CHECK(bird_count>=0 OR bird_count IS NULL),ai_status TEXT NOT NULL DEFAULT 'pending',latest_ai_analysis_id TEXT REFERENCES ai_analyses(id),legacy INTEGER NOT NULL DEFAULT 0,ts REAL GENERATED ALWAYS AS (started_at) VIRTUAL,created_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)),updated_at REAL NOT NULL DEFAULT (CAST(strftime('%s','now') AS REAL)), temperature_measurement_id TEXT REFERENCES temperature_measurements(id),CHECK(ended_at IS NULL OR ended_at>=started_at));
 
 CREATE INDEX ai_visit_time ON ai_analyses(visit_id,created_at);
 
 CREATE INDEX clips_camera_time ON clips(camera_id,started_at);
 
 CREATE INDEX outbox_pending ON sync_outbox(synced_at,sequence);
+
+CREATE INDEX temperature_sensor_time ON temperature_measurements(sensor_id,observed_at);
 
 CREATE UNIQUE INDEX visit_clips_unique ON visit_clips(visit_id,clip_id);
 
@@ -82,6 +86,12 @@ CREATE TRIGGER telegram_messages_insert_sync AFTER INSERT ON telegram_messages B
 
 CREATE TRIGGER telegram_messages_update_sync AFTER UPDATE ON telegram_messages BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('telegram_messages',new.id,'update'); END;
 
+CREATE TRIGGER temperature_delete_sync AFTER DELETE ON temperature_measurements BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('temperature_measurements',old.id,'delete'); END;
+
+CREATE TRIGGER temperature_insert_sync AFTER INSERT ON temperature_measurements BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('temperature_measurements',new.id,'insert'); END;
+
+CREATE TRIGGER temperature_update_sync AFTER UPDATE ON temperature_measurements BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('temperature_measurements',new.id,'update'); END;
+
 CREATE TRIGGER visit_clips_delete_sync AFTER DELETE ON visit_clips BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('visit_clips',old.id,'delete'); END;
 
 CREATE TRIGGER visit_clips_insert_sync AFTER INSERT ON visit_clips BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('visit_clips',new.id,'insert'); END;
@@ -92,5 +102,9 @@ CREATE TRIGGER visits_delete_sync AFTER DELETE ON visits BEGIN INSERT INTO sync_
 
 CREATE TRIGGER visits_insert_sync AFTER INSERT ON visits BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('visits',new.id,'insert'); END;
 
+CREATE TRIGGER visits_temperature AFTER INSERT ON visits BEGIN
+        UPDATE visits SET temperature_measurement_id=(SELECT CASE WHEN status='valid' AND observed_at>=new.started_at-600 THEN id ELSE NULL END FROM temperature_measurements WHERE sensor_id='28-000000592fb3' AND observed_at<=new.started_at ORDER BY observed_at DESC,id DESC LIMIT 1) WHERE id=new.id;
+        END;
+
 CREATE TRIGGER visits_update_sync AFTER UPDATE ON visits BEGIN INSERT INTO sync_outbox(entity_type,entity_id,operation) VALUES ('visits',new.id,'update'); END;
-PRAGMA user_version=2;
+PRAGMA user_version=3;
