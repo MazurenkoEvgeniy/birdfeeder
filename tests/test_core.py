@@ -17,7 +17,7 @@ class CoreTests(unittest.TestCase):
  def test_initialization_refuses_overwrite(self):
   with self.assertRaises(FileExistsError):initialize(self.path,ROOT/'database/schema.sql',self.settings,{'latitude':0,'longitude':0})
   with sqlite3.connect(self.path) as c:
-   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],2)
+   self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],3)
    self.assertEqual(c.execute('SELECT count(*) FROM cameras').fetchone()[0],1)
    self.assertEqual(c.execute('SELECT count(*) FROM visits').fetchone()[0],0)
    self.assertEqual(c.execute('SELECT entity_type FROM sync_outbox').fetchone()[0],'cameras')
