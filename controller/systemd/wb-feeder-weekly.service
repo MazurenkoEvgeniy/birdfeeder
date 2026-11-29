@@ -1,0 +1,7 @@
+[Unit]
+Description=Birdfeeder weekly Telegram summary
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec homeassistant python3 /config/scripts/feeder_weekly.py
+TimeoutStartSec=180

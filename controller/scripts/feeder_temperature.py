@@ -51,7 +51,7 @@ def report_line(c,start,end):
     if not rows[3]:return '\n\n🌡 Температура: нет измерений за световой день.'
     expected=max(1,(end-start)/300)
     note=' · неполные данные' if rows[3]<expected*.9 else ''
-    return f'\n\n🌡 Температура: {rows[0]:+.1f}…{rows[2]:+.1f} °C · средняя {rows[1]:+.1f} °C\nИзмерений: {rows[3]}{note}'
+    return f'\n\n🌡 Температура: {rows[0]:+.1f}…{rows[2]:+.1f} °C · средняя {rows[1]:+.1f} °C{note}'
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--db',default='/config/.storage/birdfeeder.sqlite3');a=p.parse_args()

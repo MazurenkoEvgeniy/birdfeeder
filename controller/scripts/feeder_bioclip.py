@@ -2,7 +2,7 @@
 """WB -> private CPU inference queue -> primary WB SQLite. No RTSP reads."""
 import base64,fcntl,hashlib,json,math,os,sqlite3,subprocess,time,uuid
 from pathlib import Path
-from urllib.request import Request,urlopen
+from feeder_http import request_json
 ROOT=Path('/config');DB=ROOT/'.storage/birdfeeder.sqlite3'
 VERSION='bioclip-v1-cpu-20261108'
 
@@ -10,8 +10,7 @@ def connect():
  c=sqlite3.connect(DB,timeout=20);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');return c
 
 def request(cfg,path,payload=None):
- req=Request(cfg['url'].rstrip('/')+path,data=json.dumps(payload,allow_nan=False).encode() if payload is not None else None,headers={'Authorization':'Bearer '+cfg['token'],'Content-Type':'application/json'})
- with urlopen(req,timeout=25) as r:return json.load(r)
+ return request_json(cfg,path,payload,timeout=25)
 
 def job_id(clip_id):return hashlib.sha256((VERSION+':'+clip_id).encode()).hexdigest()
 
@@ -21,6 +20,9 @@ def apply_result(c,ident,result):
  if result.get('model')!='BioCLIP ViT-B/16':raise ValueError('model')
  for v in result['visits']:
   vid=v['visit_id']
+  if c.execute('SELECT 1 FROM meta WHERE k=?',('ai:manual:'+vid,)).fetchone():continue
+  modern=c.execute('SELECT a.model_version FROM visits v JOIN ai_analyses a ON a.id=v.latest_ai_analysis_id WHERE v.id=?',(vid,)).fetchone()
+  if modern and modern[0] in ('bioclip-v2-grouped-20261109','bioclip-v3-verified-20261109','bioclip-v4-detail-20261110','bioclip-v5-retry-20261115','watchmybirds-v1-20261118'):continue
   if not c.execute('SELECT 1 FROM visit_clips WHERE visit_id=? AND clip_id=?',(vid,clip_id)).fetchone():continue
   aid=str(uuid.uuid5(uuid.NAMESPACE_URL,ident+':'+vid))
   if c.execute('SELECT 1 FROM ai_analyses WHERE id=?',(aid,)).fetchone():continue
@@ -100,9 +102,32 @@ def main():
  print('AI_IMPORT',len(acks),flush=True)
 
 def report_line(c,start,end):
- rows=c.execute("SELECT s.russian_name,COUNT(DISTINCT v.id) FROM visits v JOIN ai_analyses a ON a.id=v.latest_ai_analysis_id JOIN bird_observations b ON b.analysis_id=a.id JOIN species s ON s.id=b.species_id WHERE v.started_at>=? AND v.started_at<? AND a.status='identified' GROUP BY s.id ORDER BY COUNT(DISTINCT v.id) DESC",(start,end)).fetchall()
- if not rows:return ''
- return '\n\n🔎 Виды по BioCLIP (предварительно):\n'+'\n'.join(f'{r[0]} — {r[1]} визитов' for r in rows)+'\nОдин и тот же вид может встречаться в нескольких визитах; это не число отдельных птиц.'
+ from visit_groups import groups_from_db
+ groups=groups_from_db(c,start,end)
+ rows=c.execute("SELECT v.id,a.id,a.status,a.model_version,a.analyzed_at FROM visits v LEFT JOIN ai_analyses a ON a.id=v.latest_ai_analysis_id WHERE v.started_at>=? AND v.started_at<?",(start,end)).fetchall()
+ analyses={r[0]:r[1:] for r in rows};observations={}
+ for aid,sid,name in c.execute("SELECT b.analysis_id,s.id,s.russian_name FROM bird_observations b JOIN species s ON s.id=b.species_id"):
+  observations.setdefault(aid,{})[sid]=name
+ counts={};names={};identified=unknown=0
+ versions=('bioclip-v2-grouped-20261109','bioclip-v3-verified-20261109','bioclip-v4-detail-20261110','bioclip-v5-retry-20261115','watchmybirds-v1-20261118')
+ for group in groups:
+  results=[analyses[i] for i in group['raw_event_ids'] if i in analyses and analyses[i][0]]
+  modern=[r for r in results if r[2] in versions]
+  if modern:results=[max(modern,key=lambda r:(versions.index(r[2]),r[3] or 0))]
+  taxa={sid:name for aid,status,version,at in results if status=='identified' for sid,name in observations.get(aid,{}).items()}
+  if taxa:
+   identified+=1
+   for sid,name in taxa.items():counts[sid]=counts.get(sid,0)+1;names[sid]=name
+  elif any(r[1]=='unknown' for r in results):unknown+=1
+ short={'Обыкновенная лазоревка':'Лазоревка','Обыкновенный поползень':'Поползень'}
+ n=len(counts);word='вид' if n%10==1 and n%100!=11 else 'вида' if n%10 in (2,3,4) and n%100 not in (12,13,14) else 'видов'
+ lines=[f'🐦 Кто прилетал сегодня — {n} {word}','']
+ lines.extend(f'{short.get(names[sid],names[sid])} — {count} визитов' for sid,count in sorted(counts.items(),key=lambda x:-x[1]))
+ processed=identified+unknown
+ if processed:
+  lines.extend(['',f'🔎 Вид определён в {identified/processed:.0%} обработанных визитов',f'В {unknown} визитах вид остался неизвестным.'])
+ else:lines.extend(['Распознавание ещё не завершено.'])
+ return '\n\n'+'\n'.join(lines)
 
 if __name__=='__main__':
  try:main()

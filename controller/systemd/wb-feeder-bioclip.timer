@@ -1,8 +1,8 @@
 [Unit]
-Description=Transfer BioCLIP work every minute
+Description=Transfer BioCLIP work with a 30-second idle interval
 [Timer]
 OnBootSec=90
-OnUnitInactiveSec=60
-AccuracySec=5
+OnUnitInactiveSec=30
+AccuracySec=1
 [Install]
 WantedBy=timers.target

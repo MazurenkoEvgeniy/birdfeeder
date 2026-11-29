@@ -3,6 +3,6 @@ Description=Transfer feeder stills and import BioCLIP results
 After=docker.service network-online.target
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/docker exec homeassistant python3 /config/scripts/feeder_bioclip.py
-TimeoutStartSec=150
+ExecStart=/usr/bin/docker exec homeassistant nice -n 15 python3 /config/scripts/feeder_bioclip_v2.py
+TimeoutStartSec=600
 Nice=15

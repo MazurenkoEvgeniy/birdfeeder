@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Public read-only feeder website and authenticated WB replication endpoint."""
 import ai_store
+import sys
+import gzip,hashlib
 import argparse, base64, datetime as dt, hmac, json, mimetypes, os, re, sqlite3, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -9,6 +11,11 @@ from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo('Europe/Moscow')
 ROOT = Path(__file__).resolve().parent
+# One source module is installed beside server.py on VPS.
+if (ROOT.parent/'controller/scripts/visit_groups.py').is_file():sys.path.insert(0,str(ROOT.parent/'controller/scripts'))
+from visit_groups import group_visits, GAP_SECONDS, ALGORITHM
+from feeder_ai_details import public_details
+TELEGRAM_CHANNELS = json.loads(os.environ.get('BIRDFEEDER_TELEGRAM_CHANNELS', '{}'))
 TABLES = {
  'temperature_measurements': 'id sensor_id observed_at temperature_c status'.split(),
  'cameras': 'id name timezone'.split(),
@@ -18,10 +25,20 @@ TABLES = {
  'telegram_messages': 'id clip_id chat_id message_id published_at status'.split(),
  'observation_days': 'id camera_id local_date dawn_at dusk_at report_due_at report_sent_at timezone'.split(),
  'collection_sessions': 'id camera_id started_at ended_at end_reason last_heartbeat_at'.split(),
- 'ai_analyses': 'id visit_id model model_version status analyzed_at'.split(),
+ 'ai_analyses': 'id visit_id model model_version status analyzed_at diagnostics'.split(),
  'species': 'id russian_name scientific_name'.split(),
  'bird_observations': 'id analysis_id species_id bird_count confidence'.split(),
 }
+
+
+def telegram_url(message):
+ chat=str(message.get('chat_id',''));mid=message.get('message_id')
+ if message.get('status')!='sent' or not re.fullmatch(r'-100[0-9]+',chat) or not str(mid).isdigit() or int(mid)<=0:return None
+ username=TELEGRAM_CHANNELS.get(chat)
+ if username:
+  if not isinstance(username,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}',username):raise ValueError('Invalid Telegram channel username')
+  return 'https://t.me/'+username+'/'+str(mid)
+ return 'https://t.me/c/'+chat[4:]+'/'+str(mid)
 
 def dumps(obj):
  return json.dumps(obj, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
@@ -34,7 +51,24 @@ def connect():
 def initialize():
  DB.parent.mkdir(parents=True, exist_ok=True)
  with connect() as c:
+  c.execute('CREATE TABLE IF NOT EXISTS thumbnails(clip_id TEXT PRIMARY KEY, captured_at REAL NOT NULL, jpeg BLOB NOT NULL)')
   c.executescript('CREATE TABLE IF NOT EXISTS records(kind TEXT,id TEXT,data TEXT,PRIMARY KEY(kind,id)); CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT);')
+
+ # Preserve the last picture from installations predating per-clip thumbnails.
+  old=state(c)
+  if old.get('image_clip_id') and old.get('image_base64'):
+   raw=base64.b64decode(old['image_base64'])
+   c.execute('INSERT OR IGNORE INTO thumbnails VALUES(?,?,?)',(old['image_clip_id'],float(old['image_at']),raw))
+
+def thumbnail_image(image):
+ ident=image['clip_id'];at=float(image['at'])
+ if not isinstance(ident,str) or not 1<=len(ident)<=160 or not re.fullmatch(r'[A-Za-z0-9_-]+',ident) or not 0<at<1e11:raise ValueError('Image identity')
+ raw=base64.b64decode(image['base64'],validate=True)
+ if not 4<=len(raw)<=300000 or not raw.startswith(b'\xff\xd8'):raise ValueError('Image')
+ return ident,at,raw
+
+def clip_view(clip,data):
+ return {**clip,'image_url':'/api/image/clip/'+clip['id']+'.jpg' if clip['id'] in data.get('_thumbnail_ids',set()) else None}
 
 def state(c):
  return dict(c.execute('SELECT k,v FROM state'))
@@ -43,10 +77,26 @@ def replicated():
  with connect() as c:
   c.execute('BEGIN')
   rows=c.execute('SELECT kind,data FROM records').fetchall();s=state(c)
- result={k:[] for k in TABLES}
+  thumbnail_ids={r[0] for r in c.execute('SELECT clip_id FROM thumbnails')}
+ result={k:[] for k in TABLES};result['_thumbnail_ids']=thumbnail_ids
  for kind,raw in rows:
   if kind in result: result[kind].append(json.loads(raw))
- return result,s
+ return prepare_visits(result),s
+
+def prepare_visits(data):
+ if data.get('_grouped'):return data
+ raw=data['visits'];groups=group_visits(raw,data['observation_days'],now=time.time())
+ mapping={event:g['id'] for g in groups for event in g['raw_event_ids']}
+ links=[];seen=set()
+ for link in data['visit_clips']:
+  ident=mapping.get(link['visit_id'],link['visit_id']);pair=(ident,link['clip_id'])
+  if pair not in seen:links.append({**link,'visit_id':ident});seen.add(pair)
+ result={**data,'visits':groups,'visit_clips':links,'_raw_visits':raw,'_raw_visits_by_id':{v['id']:v for v in raw},'_event_to_visit':mapping,'_grouped':True}
+ indexes={'analyses':{},'observations':{},'species':{r['id']:r for r in data['species']},'temperatures':{r['id']:r for r in data['temperature_measurements']},'linked_visits':{r['visit_id'] for r in links}}
+ for row in data['ai_analyses']:indexes['analyses'].setdefault(row['visit_id'],[]).append(row)
+ for row in data['bird_observations']:indexes['observations'].setdefault(row['analysis_id'],[]).append(row)
+ result['_indexes']=indexes
+ return result
 
 def iso_date(value):
  date=dt.date.fromisoformat(value)
@@ -84,8 +134,8 @@ def day_data(data,date,now,offset=0):
  for link in data['visit_clips']:links.setdefault(link['visit_id'],[]).append(link['clip_id'])
  messages={}
  for m in data['telegram_messages']:
-  if m.get('status')=='sent' and m.get('message_id') and str(m.get('chat_id','')).startswith('-100'):
-   messages[m['clip_id']]={'message_id':m['message_id'],'url':'https://t.me/c/'+str(m['chat_id'])[4:]+'/'+str(m['message_id'])}
+  link=telegram_url(m)
+  if link:messages[m['clip_id']]={'message_id':m['message_id'],'url':link}
  clip_ids={k for v in visits for k in links.get(v['id'],[]) if k in clip_by_id}
  # A clip without a recovered legacy visit association still counts in its recording day.
  clip_ids.update(c['id'] for c in data['clips'] if a<=(c.get('ended_at') or c.get('started_at',0))<b)
@@ -109,29 +159,52 @@ def day_data(data,date,now,offset=0):
  cov=coverage(data['collection_sessions'],a,min(b,now),now)
  if not known:cov['state']='unknown_sun'
  enriched=[]
- for v in reversed(visits):
-  row={**v,'clips':[],'temperature':visit_temperature(data,v),'ai':visit_ai(data,v)}
+ ai_by_visit={v['id']:visit_ai(data,v) for v in visits}
+ for v in list(reversed(visits))[offset:offset+50]:
+  row={**v,'clips':[],'temperature':visit_temperature(data,v),'ai':ai_by_visit[v['id']]}
   for cid in links.get(v['id'],[]):
-   if cid in clip_by_id:row['clips'].append({**clip_by_id[cid],'telegram':messages.get(cid)})
+   if cid in clip_by_id:row['clips'].append({**clip_view(clip_by_id[cid],data),'telegram':messages.get(cid)})
   enriched.append(row)
  species_counts={}
  for visit in visits:
-  for sp in visit_ai(data,visit)['species']:
+  for sp in ai_by_visit[visit['id']]['species']:
    key=sp['id'];entry=species_counts.setdefault(key,{**sp,'visits':0});entry['visits']+=1
- return {'species_summary':sorted(species_counts.values(),key=lambda r:-r['visits']),'temperature':temperatures(data,a,b,now),'date':date,'solar':solar,'total':len(visits),'clip_count':len(clips),'published_count':sum(bool(c.get('sent')) or c['id'] in messages for c in clips),'duration_seconds':round(duration,1),'longest_clip_seconds':max((c.get('duration_seconds') or 0 for c in clips),default=0),'first_at':visits[0]['started_at'] if visits else None,'last_at':visits[-1]['started_at'] if visits else None,'periods':periods,'longest_gap':longest,'peak_hour':int(peak) if peak is not None else None,'peak_count':hourly.get(peak,0),'hourly':hourly,'coverage':cov,'finished':known and now>=end,'visits':enriched[offset:offset+50],'offset':offset,'has_more':offset+50<len(visits)}
+ return {'unidentified_visits':sum(not r['species'] for r in ai_by_visit.values()),'counting_algorithm':ALGORITHM,'quiet_seconds':GAP_SECONDS,'raw_event_count':sum(v.get('event_count',1) for v in visits),'species_summary':sorted(species_counts.values(),key=lambda r:-r['visits']),'temperature':temperatures(data,a,b,now),'date':date,'solar':solar,'total':len(visits),'clip_count':len(clips),'published_count':sum(bool(c.get('sent')) or c['id'] in messages for c in clips),'duration_seconds':round(duration,1),'longest_clip_seconds':max((c.get('duration_seconds') or 0 for c in clips),default=0),'first_at':visits[0]['started_at'] if visits else None,'last_at':visits[-1]['started_at'] if visits else None,'periods':periods,'longest_gap':longest,'peak_hour':int(peak) if peak is not None else None,'peak_count':hourly.get(peak,0),'hourly':hourly,'coverage':cov,'finished':known and now>=end,'visits':enriched,'offset':offset,'has_more':offset+50<len(visits)}
 
 def visit_ai(data,visit):
- rows=[a for a in data['ai_analyses'] if a['visit_id']==visit['id']]
+ ids=visit.get('raw_event_ids')
+ if ids and data.get('_raw_visits_by_id'):
+  results=[single_visit_ai(data,data['_raw_visits_by_id'][ident]) for ident in ids]
+  versions=('bioclip-v2-grouped-20261109','bioclip-v3-verified-20261109','bioclip-v4-detail-20261110','bioclip-v5-retry-20261115','watchmybirds-v1-20261118')
+  grouped=[r for r in results if r.get('version') in versions]
+  if grouped:return max(grouped,key=lambda r:(versions.index(r['version']),r.get('analyzed_at') or 0))
+  taxa={}
+  for result in results:
+   for species in result['species']:
+    previous=taxa.get(species['id'])
+    if previous is None or (species.get('score') or 0)>(previous.get('score') or 0):taxa[species['id']]=species
+  selected=max(results,key=lambda r:r.get('analyzed_at') or 0)
+  if taxa:return {**selected,'status':'identified','species':list(taxa.values())}
+  status=next((status for status in ['unknown','failed','expired','unavailable','skipped_night','queued','pending'] if any(r['status']==status for r in results)),selected['status'])
+  if not any(r.get('analyzed_at') for r in results) and not (visit['id'] in data['_indexes']['linked_visits'] if '_indexes' in data else any(l['visit_id']==visit['id'] for l in data['visit_clips'])):return {'status':'unavailable','reason':'no_video','species':[]}
+  return {**selected,'status':status,'species':[]}
+ return single_visit_ai(data,visit)
+
+def single_visit_ai(data,visit):
+ indexes=data.get('_indexes')
+ rows=indexes['analyses'].get(visit['id'],[]) if indexes is not None else [a for a in data['ai_analyses'] if a['visit_id']==visit['id']]
  analysis=next((a for a in rows if a['id']==visit.get('latest_ai_analysis_id')),None) or max(rows,key=lambda a:a.get('analyzed_at') or 0,default=None)
  if not analysis:return {'status':visit.get('ai_status','pending'),'species':[]}
- taxa={s['id']:s for s in data['species']};species=[]
- for obs in data['bird_observations']:
-  if obs['analysis_id']==analysis['id'] and obs.get('species_id') in taxa:
+ taxa=indexes['species'] if indexes is not None else {s['id']:s for s in data['species']};species=[]
+ observations=indexes['observations'].get(analysis['id'],[]) if indexes is not None else data['bird_observations']
+ for obs in observations:
+  if analysis['status']=='identified' and obs['analysis_id']==analysis['id'] and obs.get('species_id') in taxa:
    species.append({**taxa[obs['species_id']],'score':obs.get('confidence')})
- return {'status':analysis['status'],'model':analysis.get('model'),'version':analysis.get('model_version'),'analyzed_at':analysis.get('analyzed_at'),'species':species}
+ return {'reason':public_details(analysis.get('diagnostics',{})).get('reason'),'diagnostics':public_details(analysis.get('diagnostics',{})),'status':analysis['status'],'model':analysis.get('model'),'version':analysis.get('model_version'),'analyzed_at':analysis.get('analyzed_at'),'species':species}
 
 def visit_temperature(data,visit):
- measurement=next((r for r in data.get('temperature_measurements',[]) if r['id']==visit.get('temperature_measurement_id')),None)
+ indexes=data.get('_indexes')
+ measurement=indexes['temperatures'].get(visit.get('temperature_measurement_id')) if indexes is not None else next((r for r in data.get('temperature_measurements',[]) if r['id']==visit.get('temperature_measurement_id')),None)
  if measurement and measurement.get('status')=='valid' and 0<=visit['started_at']-measurement['observed_at']<=600:
   return measurement
  return None
@@ -219,22 +292,34 @@ def trends_data(data,period,anchor,now):
  date=iso_date(anchor);start=date-dt.timedelta(days=date.weekday()) if period=='week' else date.replace(day=1)
  dates=[start+dt.timedelta(days=n) for n in range(7 if period=='week' else 31)]
  if period=='month':dates=[d for d in dates if d.month==start.month]
- today=dt.datetime.fromtimestamp(now,TZ).date();days=[]
+ today=dt.datetime.fromtimestamp(now,TZ).date();days=[];species_counts={};unidentified_visits=0
  for d in dates:
   ds=d.isoformat();midnight,next_midnight=bounds(ds)
   solar=next((r for r in data['observation_days'] if r['local_date']==ds),None)
   a,b=(solar['dawn_at'],solar['dusk_at']) if solar else (midnight,next_midnight)
   visits=[v for v in data['visits'] if a<=v['started_at']<b]
+  for visit in visits:
+   seen_species=set()
+   result_species=visit_ai(data,visit)['species']
+   if not result_species:unidentified_visits+=1
+   for species in result_species:
+    sid=species['id']
+    if sid in seen_species:continue
+    seen_species.add(sid)
+    row=species_counts.setdefault(sid,{'id':sid,'russian_name':species['russian_name'],'scientific_name':species.get('scientific_name'),'visits':0})
+    row['visits']+=1
   intervals=observed_intervals(data['collection_sessions'],a,min(b,now)) if solar else []
   seconds=sum(y-x for x,y in intervals);observed=sum(any(x<=v['started_at']<y for x,y in intervals) for v in visits)
   finished=bool(solar and now>=b);gap=max(0,min(b,now)-a-seconds)
   future=d>today or a>=now
   state_name='future' if future else 'unknown_sun' if not solar else 'no_data' if not seconds else 'complete' if finished and gap<=90 else 'partial'
   values=[r['temperature_c'] for r in data.get('temperature_measurements',[]) if a<=r['observed_at']<min(b,now) and r.get('status')=='valid' and r.get('temperature_c') is not None] if solar else []
-  days.append({'date':ds,'count':len(visits),'observed_count':observed,'observed_seconds':round(seconds,1),'rate':round(observed*3600/seconds,3) if seconds>=1800 else None,'state':state_name,'finished':finished,'temperature_average':round(sum(values)/len(values),2) if values else None,'temperature_samples':len(values)})
+  days.append({'date':ds,'count':len(visits),'observed_count':observed,'observed_seconds':round(seconds,1),'rate':round(observed*3600/seconds,3) if seconds>=1800 else None,'state':state_name,'finished':finished,'temperature_average':round(sum(values)/len(values),2) if values else None,'temperature_samples':len(values),'first_at':min((v['started_at'] for v in visits),default=None) if not future else None,'last_at':max((v['started_at'] for v in visits),default=None) if not future else None,'dawn_at':solar['dawn_at'] if solar else None,'dusk_at':solar['dusk_at'] if solar else None,'daylight_seconds':round(b-a) if solar else None})
  eligible=[d for d in days if d['rate'] is not None];seconds=sum(d['observed_seconds'] for d in eligible)
  complete=[d for d in days if d['state']=='complete' and d['rate'] is not None]
- return {'period':period,'anchor':anchor,'start':dates[0].isoformat(),'end':dates[-1].isoformat(),'days':days,'summary':{'total':sum(d['count'] for d in days),'average_rate':round(sum(d['observed_count'] for d in eligible)*3600/seconds,3) if seconds else None,'observed_seconds':round(sum(d['observed_seconds'] for d in days),1),'complete_days':len(complete),'best_day':max(complete,key=lambda d:d['rate']) if complete else None}}
+ total=sum(d['count'] for d in days)
+ ranking=[{**row,'percent':round(row['visits']/total*100,1) if total else 0} for row in sorted(species_counts.values(),key=lambda r:(-r['visits'],r['russian_name']))]
+ return {'unidentified_visits':unidentified_visits,'species_summary':ranking,'period':period,'anchor':anchor,'start':dates[0].isoformat(),'end':dates[-1].isoformat(),'days':days,'summary':{'total':sum(d['count'] for d in days),'average_rate':round(sum(d['observed_count'] for d in eligible)*3600/seconds,3) if seconds else None,'observed_seconds':round(sum(d['observed_seconds'] for d in days),1),'complete_days':len(complete),'best_day':max(complete,key=lambda d:d['rate']) if complete else None}}
 
 class Handler(BaseHTTPRequestHandler):
  server_version='Feeder'
@@ -243,7 +328,30 @@ class Handler(BaseHTTPRequestHandler):
  def log_message(self,fmt,*args):
   # Do not log authentication headers or payloads.
   if '/sync' not in self.path:super().log_message(fmt,*args)
+ def public_bytes(self,body,content_type,cache='no-store',etag=None):
+  headers={'Content-Type':content_type,'Cache-Control':cache,'Vary':'Accept-Encoding','X-Content-Type-Options':'nosniff'}
+  if etag:
+   headers['ETag']=etag
+   headers['Referrer-Policy']='no-referrer'
+   headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  if etag and any(tag.strip() in (etag,'*') for tag in self.headers.get('If-None-Match','').split(',')):
+   self.send_response(304)
+   for key,value in headers.items():self.send_header(key,value)
+   self.end_headers();return
+  accepts=False
+  for item in self.headers.get('Accept-Encoding','').split(','):
+   parts=item.strip().split(';')
+   if parts[0].strip().lower()=='gzip':
+    accepts=not any(p.strip().lower().startswith('q=') and float(p.strip()[2:])<=0 for p in parts[1:])
+  if accepts and len(body)>=512:
+   compressed=gzip.compress(body,compresslevel=5)
+   if len(compressed)<len(body):body=compressed;headers['Content-Encoding']='gzip'
+  self.send_response(200)
+  for key,value in headers.items():self.send_header(key,value)
+  self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
  def reply(self,code,obj):
+  if code==200 and self.command=='GET' and urlsplit(self.path).path.startswith('/api/'):
+   return self.public_bytes(dumps(obj),'application/json; charset=utf-8')
   body=dumps(obj);self.send_response(code);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
  def authorized(self):
   supplied=self.headers.get('Authorization','')
@@ -265,10 +373,20 @@ class Handler(BaseHTTPRequestHandler):
    return self.reply(200,{'sequence':int(s.get('sequence',0)),'source_id':s.get('source_id')})
   if path=='/health':return self.reply(200,{'ok':True})
   if path.startswith('/api/'):
+   if path.startswith('/api/image/clip/'):
+    match=re.fullmatch(r'/api/image/clip/([A-Za-z0-9_-]{1,160})\.jpg',path)
+    if not match:return self.reply(404,{'error':'Снимок не найден'})
+    with connect() as c:row=c.execute('SELECT jpeg FROM thumbnails WHERE clip_id=?',(match[1],)).fetchone()
+    if not row:return self.reply(404,{'error':'Снимок не сохранён'})
+    body=row[0];self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','public,max-age=86400');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(body)));self.end_headers();return self.wfile.write(body)
+   if path=='/api/image/latest.jpg':
+    with connect() as c:image=state(c).get('image_base64')
+    if not image:return self.reply(404,{'error':'Снимок ещё не получен'})
+    body=base64.b64decode(image);self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','public,max-age=60');self.send_header('Content-Length',str(len(body)));self.end_headers();return self.wfile.write(body)
    data,s=replicated();today=dt.datetime.fromtimestamp(now,TZ).date().isoformat()
    if path=='/api/meta':
     dates=[v['started_at'] for v in data['visits']]
-    return self.reply(200,{'now':now,'today':today,'synced_at':float(s.get('synced_at',0)) or None,'camera_name':data['cameras'][0].get('name') if data['cameras'] else 'Кормушка','first_date':dt.datetime.fromtimestamp(min(dates),TZ).date().isoformat() if dates else None,'image_at':float(s.get('image_at',0)) or None,'image_clip_id':s.get('image_clip_id')})
+    return self.reply(200,{'counting_algorithm':ALGORITHM,'quiet_seconds':GAP_SECONDS,'now':now,'today':today,'synced_at':float(s.get('synced_at',0)) or None,'camera_name':data['cameras'][0].get('name') if data['cameras'] else 'Кормушка','first_date':dt.datetime.fromtimestamp(min(dates),TZ).date().isoformat() if dates else None,'image_at':float(s.get('image_at',0)) or None,'image_clip_id':s.get('image_clip_id')})
    if path=='/api/trends':return self.reply(200,trends_data(data,q.get('period',['week'])[0],q.get('anchor',[today])[0],now))
    if path=='/api/activity':return self.reply(200,activity_data(data,q.get('month',[today[:7]])[0],now))
    if path=='/api/hour':
@@ -276,8 +394,8 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<=hour<=23 or not 0<=offset<=1000000:raise ValueError('hour/offset')
     return self.reply(200,hour_data(data,date,hour,now,offset))
    if path=='/api/calendar':return self.reply(200,{'days':calendar_data(data,q.get('month',[today[:7]])[0],now)})
-   if path.startswith('/api/day/'):
-    date=path.removeprefix('/api/day/');offset=int(q.get('offset',['0'])[0])
+   if path=='/api/day' or path.startswith('/api/day/'):
+    date=today if path=='/api/day' else path.removeprefix('/api/day/');offset=int(q.get('offset',['0'])[0])
     if not 0<=offset<=1000000:raise ValueError('offset')
     result=day_data(data,date,now,offset)
     prev=day_data(data,(iso_date(date)-dt.timedelta(days=1)).isoformat(),now)
@@ -286,35 +404,55 @@ class Handler(BaseHTTPRequestHandler):
     else:result['comparison']=None
     return self.reply(200,result)
    if path.startswith('/api/visit/'):
-    vid=path.removeprefix('/api/visit/');v=next((v for v in data['visits'] if v['id']==vid),None)
+    vid=path.removeprefix('/api/visit/');requested_id=vid;vid=data.get('_event_to_visit',{}).get(vid,vid);v=next((v for v in data['visits'] if v['id']==vid),None)
     if not v:return self.reply(404,{'error':'Визит не найден'})
-    date=dt.datetime.fromtimestamp(v['started_at'],TZ).date().isoformat();day=day_data(data,date,now)
+    date=dt.datetime.fromtimestamp(v['started_at'],TZ).date().isoformat()
     # Visit can be beyond the first page or outside civil twilight.
     clipids={l['clip_id'] for l in data['visit_clips'] if l['visit_id']==vid}
     clips=[]
     for c in data['clips']:
      if c['id'] not in clipids:continue
-     ms=[m for m in data['telegram_messages'] if m['clip_id']==c['id'] and m.get('status')=='sent' and str(m.get('chat_id','')).startswith('-100')]
+     ms=[m for m in data['telegram_messages'] if m['clip_id']==c['id'] and telegram_url(m)]
      m=ms[-1] if ms else None
-     clips.append({**c,'telegram':{'url':'https://t.me/c/'+str(m['chat_id'])[4:]+'/'+str(m['message_id'])} if m else None})
-    return self.reply(200,{**v,'date':date,'clips':clips,'temperature':visit_temperature(data,v),'ai':visit_ai(data,v)})
-   if path=='/api/image/latest.jpg':
-    image=s.get('image_base64')
-    if not image:return self.reply(404,{'error':'Снимок ещё не получен'})
-    body=base64.b64decode(image);self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Cache-Control','public,max-age=60');self.send_header('Content-Length',str(len(body)));self.end_headers();return self.wfile.write(body)
+     clips.append({**clip_view(c,data),'telegram':{'url':telegram_url(m)} if m else None})
+    return self.reply(200,{**v,'requested_id':requested_id,'date':date,'clips':clips,'temperature':visit_temperature(data,v),'ai':visit_ai(data,v)})
    return self.reply(404,{'error':'Не найдено'})
-  if path not in ('/','/index.html','/app.js','/activity.js','/trends.js','/style.css','/favicon.svg'):return self.reply(404,{'error':'Не найдено'})
+  if path not in ('/','/index.html','/app.js','/activity.js','/trends.js','/guests.js','/style.css','/favicon.svg'):return self.reply(404,{'error':'Не найдено'})
   file=ROOT/'static'/('index.html' if path=='/' else path[1:])
   if not file.is_file():return self.reply(404,{'error':'Не найдено'})
-  body=file.read_bytes();self.send_response(200);self.send_header('Content-Type',mimetypes.guess_type(file)[0] or 'application/octet-stream');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");self.send_header('Cache-Control','no-cache');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+  body=file.read_bytes();digest=hashlib.sha256(body).hexdigest()[:16];etag='W/"'+digest+'"'
+  cache='public,max-age=31536000,immutable' if path not in ('/','/index.html') and q.get('v')==[digest] else 'no-cache'
+  return self.public_bytes(body,mimetypes.guess_type(file)[0] or 'application/octet-stream',cache,etag)
+
  def do_POST(self):
+  if self.path in ('/sync/images/status','/sync/images'):
+   if not self.authorized():return self.reply(401,{'error':'Unauthorized'})
+   try:
+    length=int(self.headers.get('Content-Length','0'))
+    if not 0<length<=1300000:return self.reply(413,{'error':'Body too large'})
+    p=json.loads(self.rfile.read(length))
+    with connect() as c:
+     if self.path=='/sync/images/status':
+      ids=p['ids']
+      if not isinstance(ids,list) or len(ids)>5000 or any(not isinstance(i,str) or len(i)>160 for i in ids):raise ValueError('IDs')
+      known={r[0] for r in c.execute("SELECT id FROM records WHERE kind='clips'")};saved={r[0] for r in c.execute('SELECT clip_id FROM thumbnails')}
+      return self.reply(200,{'missing':[i for i in ids if i in known and i not in saved]})
+     images=p['images']
+     if not isinstance(images,list) or not 1<=len(images)<=3:raise ValueError('Images')
+     clean=[thumbnail_image(image) for image in images]
+     for ident,at,raw in clean:
+      if not c.execute("SELECT 1 FROM records WHERE kind='clips' AND id=?",(ident,)).fetchone():raise ValueError('Unknown clip')
+     for image in clean:c.execute('INSERT OR IGNORE INTO thumbnails VALUES(?,?,?)',image)
+    return self.reply(200,{'saved':[image[0] for image in clean]})
+   except (ValueError,KeyError,TypeError):return self.reply(400,{'error':'Invalid thumbnail request'})
+   except Exception:return self.reply(500,{'error':'Thumbnail storage unavailable'})
   if self.path in ('/ai/jobs','/ai/ack'):
    if not self.authorized():return self.reply(401,{'error':'Unauthorized'})
    try:
     length=int(self.headers.get('Content-Length','0'))
     if not 0<length<=4000000:return self.reply(413,{'error':'Body too large'})
     payload=json.loads(self.rfile.read(length))
-    result=ai_store.enqueue(payload) if self.path=='/ai/jobs' else ai_store.acknowledge(payload['ids'])
+    result=ai_store.receive(payload) if self.path=='/ai/jobs' else ai_store.acknowledge(payload['ids'])
     return self.reply(202 if self.path=='/ai/jobs' else 200,result)
    except OverflowError:return self.reply(429,{'error':'Queue full'})
    except (ValueError,KeyError,TypeError):return self.reply(400,{'error':'Invalid AI request'})
@@ -334,6 +472,7 @@ class Handler(BaseHTTPRequestHandler):
     if row is not None:
      if not isinstance(row,dict) or row.get('id')!=ident:raise ValueError('Row')
      row={k:row[k] for k in TABLES[kind] if k in row}
+     if kind=='ai_analyses' and 'diagnostics' in row:row['diagnostics']=public_details(row['diagnostics'])
     clean.append((kind,ident,json.dumps(row,ensure_ascii=False) if row is not None else None))
    with connect() as c:
     c.execute('BEGIN IMMEDIATE');s=state(c);old=int(s.get('sequence',0))
@@ -347,8 +486,8 @@ class Handler(BaseHTTPRequestHandler):
     values={'sequence':str(sequence),'source_id':source,'synced_at':str(time.time())}
     image=p.get('image')
     if image:
-     raw=base64.b64decode(image['base64'],validate=True)
-     if len(raw)>300000 or not raw.startswith(b'\xff\xd8'):raise ValueError('Image')
+     ident,at,raw=thumbnail_image(image)
+     c.execute('INSERT OR IGNORE INTO thumbnails VALUES(?,?,?)',(ident,at,raw))
      values.update(image_base64=image['base64'],image_at=str(float(image['at'])),image_clip_id=str(image['clip_id']))
     c.executemany('INSERT INTO state VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',values.items())
    return self.reply(200,{'ok':True,'sequence':sequence})
