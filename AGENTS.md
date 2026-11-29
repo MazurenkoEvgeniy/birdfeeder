@@ -12,3 +12,4 @@ Read README.md and docs/architecture.md before changing behavior. Documentation 
 - Keep nginx off an existing proxy's ports; inspect the actual deployment before changing listeners. Do not restart Home Assistant, Docker or the WB controller to update website text.
 - Run `PYTHONDONTWRITEBYTECODE=1 python3 scripts/check.py` and `node --check web/static/app.js`. They must not need credentials or write to real /config paths.
 - Keep deployment steps, runtime paths, secret examples and known limitations accurate when behavior changes.
+- After editing static assets, run `python3 scripts/version_web_assets.py` before deployment and deploy index.html with the changed files. Immutable cache URLs depend on content hashes; never reuse an old hash for new content. Verify with `python3 scripts/version_web_assets.py --check`.
