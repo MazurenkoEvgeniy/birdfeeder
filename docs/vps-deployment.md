@@ -91,3 +91,5 @@ HTTPS-адрес с портом: `https://feeder.example.com:8443/`. Именн
 ## Обновление сайта
 
 Сохраните исходники и онлайн-бэкап SQLite. Замените static-файлы; для них перезапуск службы не нужен. При изменении `server.py` перезапустите только `birdfeeder.service`. При изменении nginx сначала выполните `nginx -t`, затем reload. Не перезапускайте Docker и контейнеры прокси ради сайта.
+
+Для подсчёта визитов нужен общий модуль `controller/scripts/visit_groups.py` в `/opt/birdfeeder/visit_groups.py`. Он одинаков на WB и VPS; см. [visits.md](visits.md).
