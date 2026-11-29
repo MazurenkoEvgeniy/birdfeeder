@@ -1,7 +1,7 @@
 [Unit]
 Description=Tapo feeder cleanup timer
 [Timer]
-OnCalendar=*-*-* *:*:00 Europe/Moscow
+OnCalendar=*-*-* *:0/15:00 Europe/Moscow
 AccuracySec=1s
 Persistent=true
 [Install]

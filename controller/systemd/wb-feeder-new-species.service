@@ -1,0 +1,7 @@
+[Unit]
+Description=Publish new feeder species to Telegram
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec homeassistant python3 /config/scripts/feeder_new_species.py
+TimeoutStartSec=180
