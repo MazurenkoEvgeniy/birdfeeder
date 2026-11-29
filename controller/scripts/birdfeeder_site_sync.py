@@ -4,7 +4,8 @@ import base64, fcntl, json, os, sqlite3, subprocess, time
 from feeder_settings import load
 SETTINGS=load()
 from pathlib import Path
-from urllib.request import Request, urlopen
+from feeder_http import request_json
+from feeder_ai_details import public_details
 
 TABLES={
  'temperature_measurements':'id sensor_id observed_at temperature_c status',
@@ -15,9 +16,17 @@ TABLES={
  'telegram_messages':'id clip_id chat_id message_id published_at status',
  'observation_days':'id camera_id local_date dawn_at dusk_at report_due_at report_sent_at timezone',
  'collection_sessions':'id camera_id started_at ended_at end_reason last_heartbeat_at',
- 'ai_analyses':'id visit_id model model_version status analyzed_at',
+ 'ai_analyses':'id visit_id model model_version status analyzed_at result_json',
  'species':'id russian_name scientific_name',
  'bird_observations':'id analysis_id species_id bird_count confidence'}
+
+def public_row(table,row):
+ row=dict(row)
+ if table=='ai_analyses':
+  try:details=json.loads(row.pop('result_json',None) or '{}')
+  except (ValueError,TypeError):details={}
+  row['diagnostics']=public_details(details)
+ return row
 
 def main():
  config=Path('/config/.storage/birdfeeder-site-sync.json')
@@ -25,8 +34,7 @@ def main():
  if not url.startswith('https://'):raise ValueError('HTTPS required')
  headers={'Authorization':'Bearer '+cfg['token'],'Content-Type':'application/json'}
  def request(path,payload=None):
-  req=Request(url+path,data=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode() if payload is not None else None,headers=headers)
-  with urlopen(req,timeout=35) as response:return json.load(response)
+  return request_json(cfg,path,payload,timeout=35)
  lock=open('/config/.storage/birdfeeder-site-sync.lock','w')
  try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
  except BlockingIOError:return
@@ -39,7 +47,7 @@ def main():
  if mode=='baseline':
   for table,fields in TABLES.items():
    for row in db.execute('SELECT '+','.join(fields.split())+' FROM '+table):
-    row=dict(row);changes.append({'kind':table,'id':row['id'],'data':row})
+    row=public_row(table,row);changes.append({'kind':table,'id':row['id'],'data':row})
   sequence=current
  else:
   events=db.execute('SELECT sequence,entity_type,entity_id FROM sync_outbox WHERE sequence>? ORDER BY sequence LIMIT 1000',(base,)).fetchall()
@@ -50,7 +58,7 @@ def main():
    if table not in TABLES:raise ValueError('Unknown outbox entity '+str(table))
    if (table,ident) in seen:continue
    seen.add((table,ident));row=db.execute('SELECT '+','.join(TABLES[table].split())+' FROM '+table+' WHERE id=?',(ident,)).fetchone()
-   changes.append({'kind':table,'id':ident,'data':dict(row) if row else None})
+   changes.append({'kind':table,'id':ident,'data':public_row(table,row) if row else None})
  payload={'source_id':source,'mode':mode,'base':base,'sequence':sequence,'changes':changes}
  # Extract a thumbnail from a completed local clip only; no RTSP/network stream reads.
  latest=db.execute("SELECT id,local_path,ended_at FROM clips WHERE local_path IS NOT NULL AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1").fetchone()
@@ -87,6 +95,10 @@ def main():
  if image_id:
   tmp=thumb_state.with_suffix('.tmp');tmp.write_text(json.dumps({'id':image_id}));os.chmod(tmp,0o600);tmp.replace(thumb_state)
  print('SYNC_OK sequence=%s changes=%s pending=%s'%(sequence,len(changes),current-sequence),flush=True)
+ try:
+  from feeder_thumbnails import sync_thumbnails
+  sync_thumbnails('/config/.storage/birdfeeder.sqlite3',request)
+ except Exception as exc:print('THUMBNAILS_FAILED '+type(exc).__name__,flush=True)
 
 if __name__=='__main__':
  try:main()
