@@ -1,0 +1,10 @@
+[Unit]
+Description=Check owner decisions once per minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 Europe/Moscow
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
