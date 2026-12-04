@@ -1,0 +1,9 @@
+[Unit]
+Description=Review first sightings and send owner reminders
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec homeassistant python3 /config/scripts/feeder_species_review.py
+TimeoutStartSec=150

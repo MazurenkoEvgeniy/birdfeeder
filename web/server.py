@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Public read-only feeder website and authenticated WB replication endpoint."""
 import ai_store
+import review_history
 import sys
 import gzip,hashlib
 import argparse, base64, datetime as dt, hmac, json, mimetypes, os, re, sqlite3, time
@@ -71,7 +72,7 @@ def clip_view(clip,data):
  return {**clip,'image_url':'/api/image/clip/'+clip['id']+'.jpg' if clip['id'] in data.get('_thumbnail_ids',set()) else None}
 
 def state(c):
- return dict(c.execute('SELECT k,v FROM state'))
+ return dict(c.execute("SELECT k,v FROM state WHERE k NOT IN ('review_revision','review_key_hash','review_history')"))
 
 def replicated():
  with connect() as c:
@@ -364,6 +365,8 @@ class Handler(BaseHTTPRequestHandler):
    print('request error:',type(e).__name__,flush=True);self.reply(500,{'error':'Не удалось получить данные'})
  def get(self):
   parsed=urlsplit(self.path);path=unquote(parsed.path);q=parse_qs(parsed.query);now=time.time()
+  if path=='/reviews':return review_history.page(self,ROOT)
+  if path=='/reviews/data':return review_history.download(self,connect)
   if path=='/ai/results':
    if not self.authorized():return self.reply(401,{'error':'Unauthorized'})
    return self.reply(200,ai_store.results())
@@ -417,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
      clips.append({**clip_view(c,data),'telegram':{'url':telegram_url(m)} if m else None})
     return self.reply(200,{**v,'requested_id':requested_id,'date':date,'clips':clips,'temperature':visit_temperature(data,v),'ai':visit_ai(data,v)})
    return self.reply(404,{'error':'Не найдено'})
-  if path not in ('/','/index.html','/app.js','/activity.js','/trends.js','/guests.js','/style.css','/favicon.svg'):return self.reply(404,{'error':'Не найдено'})
+  if path not in ('/','/index.html','/app.js','/activity.js','/trends.js','/guests.js','/reviews.js','/style.css','/favicon.svg'):return self.reply(404,{'error':'Не найдено'})
   file=ROOT/'static'/('index.html' if path=='/' else path[1:])
   if not file.is_file():return self.reply(404,{'error':'Не найдено'})
   body=file.read_bytes();digest=hashlib.sha256(body).hexdigest()[:16];etag='W/"'+digest+'"'
@@ -425,6 +428,7 @@ class Handler(BaseHTTPRequestHandler):
   return self.public_bytes(body,mimetypes.guess_type(file)[0] or 'application/octet-stream',cache,etag)
 
  def do_POST(self):
+  if self.path=='/sync/reviews':return review_history.upload(self,connect)
   if self.path in ('/sync/images/status','/sync/images'):
    if not self.authorized():return self.reply(401,{'error':'Unauthorized'})
    try:

@@ -1,0 +1,6 @@
+{
+  "owner": "REPLACE_WITH_OWNER_TELEGRAM_USER_ID",
+  "channel_username": "ExampleChannel",
+  "web_url": "https://feeder.example.com:8443",
+  "web_key": "REPLACE_WITH_TOKEN_URLSAFE_32"
+}

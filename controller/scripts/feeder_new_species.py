@@ -76,6 +76,10 @@ class PartialPublication(Exception):
  pass
 
 def main(preview=False,init_only=False):
+ from feeder_review_store import CONFIG as review_config
+ if review_config.exists() and not preview and not init_only:
+  print('NEW_SPECIES_DELEGATED_TO_OWNER_REVIEW',flush=True)
+  return
  lock=open('/config/.storage/feeder-new-species.lock','w')
  try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
  except BlockingIOError:return

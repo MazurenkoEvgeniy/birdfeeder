@@ -8,6 +8,7 @@
 | `tapo-feeder-location.json` | Числовые latitude и longitude фактической кормушки |
 | `tapo-feeder-telegram.json` | Токен отдельного бота и chat_id канала |
 | `birdfeeder-site-sync.json` | HTTPS URL сайта и отдельный ключ синхронизации |
+| `feeder-species-review.json` | ID владельца, username канала, отдельный адрес закрытой истории и ключ владельца. См. [настройку проверок](species-review.md) |
 | VPS `/etc/birdfeeder/site.env` | Тот же ключ в `FEEDER_SYNC_TOKEN` |
 | HA `core.config_entries` | Существующие ONVIF-учётные данные и основной Telegram-бот/прокси; управлять через интерфейс HA |
 
