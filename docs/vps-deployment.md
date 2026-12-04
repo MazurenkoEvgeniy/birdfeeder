@@ -26,7 +26,7 @@ id birdfeeder || useradd --system --home-dir /var/lib/birdfeeder --shell /usr/sb
 install -d /opt/birdfeeder/static
 install -d -m 700 -o birdfeeder -g birdfeeder /var/lib/birdfeeder
 install -d -m 700 /etc/birdfeeder
-install -m 644 web/server.py web/ai_store.py /opt/birdfeeder/
+install -m 644 web/server.py web/ai_store.py web/review_history.py controller/scripts/visit_groups.py /opt/birdfeeder/
 install -d -m 700 -o birdfeeder -g birdfeeder /var/lib/birdfeeder/ai
 install -m 644 web/static/* /opt/birdfeeder/static/
 ```
@@ -78,6 +78,7 @@ HTTPS-адрес с портом: `https://feeder.example.com:8443/`. Именн
 
 - Публичный интерфейс и `/api/*` работают без входа.
 - `/sync`, `/sync/status`, `/ai/jobs`, `/ai/results` и `/ai/ack` требуют Bearer-ключ, который никогда не отправляется в браузер посетителя.
+- `POST /sync/reviews` использует тот же ключ синхронизации. Данные `/reviews/data` требуют отдельный ключ владельца. Ссылку на закрытую страницу бот выдаёт в личном чате. См. [настройку истории](species-review.md).
 - Python слушает только loopback 8099; наружу его не открывать.
 - nginx принимает пакет не более 16 MB. Превышение лимита при большой начальной истории требует согласованной настройки сервера и проверки объёма данных.
 - Сайт выводит явное предупреждение, если WB не присылал данные более трёх минут.
@@ -86,7 +87,7 @@ HTTPS-адрес с портом: `https://feeder.example.com:8443/`. Именн
 
 ## BioCLIP
 
-Сам сервер сайта использует только stdlib и `ai_store.py`. Модели, зависимости, service/timer и кеш устанавливаются отдельно по [bioclip.md](bioclip.md). Без запущенного AI-обработчика сайт работает, но поступившие задания не распознаются. Не включайте передачу кадров с WB до настройки обработчика.
+Сам сервер сайта использует стандартную библиотеку Python. Модели, зависимости, service/timer и кеш устанавливаются отдельно по [bioclip.md](bioclip.md). Без запущенного AI-обработчика сайт работает, но поступившие задания не распознаются. Не включайте передачу кадров с WB до настройки обработчика.
 
 ## Обновление сайта
 
