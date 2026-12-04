@@ -37,6 +37,25 @@ class SiteTests(unittest.TestCase):
   with urlopen(Request(self.url+'/api/activity?month=2026-11',headers={'Accept-Encoding':'gzip'})) as r:
    self.assertEqual(r.headers['Cache-Control'],'no-store');self.assertEqual(json.loads(gzip.decompress(r.read()))['month'],'2026-11')
 
+ def test_review_history_has_separate_access_and_rejects_stale_snapshots(self):
+  import hashlib
+  key='k'*43
+  pending={'id':'review','name':'Птица','status':'pending','evidence':[]}
+  payload={'revision':10,'key_hash':hashlib.sha256(key.encode()).hexdigest(),'reviews':[pending]}
+  self.assertEqual(self.req('/sync/reviews',payload,auth=False)[0],401)
+  self.assertEqual(self.req('/sync/reviews',payload)[0],200)
+  self.assertEqual(self.req('/reviews/data',auth=False)[0],401)
+  self.assertEqual(self.req('/reviews/data')[0],401)
+  self.assertEqual(self.req('/sync/reviews',{**payload,'revision':9,'reviews':[]})[0],200)
+  req=Request(self.url+'/reviews/data',headers={'Authorization':'Bearer '+key})
+  with urlopen(req) as response:
+   self.assertEqual(response.headers['Cache-Control'],'no-store')
+   self.assertEqual(json.load(response),{'reviews':[pending]})
+  with urlopen(self.url+'/reviews') as response:
+   self.assertEqual(response.headers['Cache-Control'],'no-store')
+  with s.connect() as db:
+   self.assertNotIn('review_history',s.state(db))
+
  def test_images_do_not_load_statistics(self):
   jpeg=b'\xff\xd8test-image'
   with s.connect() as c:c.execute('INSERT INTO thumbnails VALUES(?,?,?)',('test-clip',100,jpeg))
