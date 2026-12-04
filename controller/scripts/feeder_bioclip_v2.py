@@ -91,6 +91,12 @@ def apply_group_result(c,ident,result,registration=None):
         sid=sp['id'];sci=sp['scientific_name'];name=sp['russian_name'];score=float(sp['score'])
         if sid!=hashlib.sha256(sci.encode()).hexdigest()[:32] or not math.isfinite(score) or not 0<=score<=1 or not 1<=len(name)<=120 or not 1<=len(sci)<=120:raise ValueError('species')
         clean.append((sid,sci,name,score))
+    if clean:
+        import feeder_review_store
+        clean = feeder_review_store.stage(c, registration, result.get('clip_id'), clean)
+        if not clean:
+            status = 'unknown'
+            summary['reason'] = 'awaiting_owner_review'
     for event_id in registration['event_ids']:
         # A reviewed event keeps its correction when a newer AI job arrives.
         if c.execute('SELECT 1 FROM meta WHERE k=?',('ai:manual:'+event_id,)).fetchone():continue
